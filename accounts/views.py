@@ -1,9 +1,26 @@
+"""
+accounts/views.py
+-----------------
+Endpoints zote za authentication, OTP, users, profile.
+
+Features:
+- Login (username + password) → JWT
+- Register (request OTP → verify OTP → create user)
+- Reset password (request OTP → verify OTP → reset token → set password)
+- SMS via Africa's Talking
+- Users list (public, for Mtaa Dashboard)
+- Profile update + change password
+"""
+
 import logging
 import random
+import secrets
+from uuid import UUID
+
 from django.conf import settings
 from django.contrib.auth import authenticate
-from django.utils import timezone
 from django.core.cache import cache
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -27,6 +44,22 @@ logger = logging.getLogger(__name__)
 # ============================================================
 # HELPERS
 # ============================================================
+def _json_safe(data):
+    """
+    Badilisha UUID na vitu vingine visivyo-JSON kuwa string.
+    Hii inazuia: 'Object of type UUID is not JSON serializable'.
+    """
+    if isinstance(data, dict):
+        return {k: _json_safe(v) for k, v in data.items()}
+    if isinstance(data, (list, tuple)):
+        return [_json_safe(v) for v in data]
+    if isinstance(data, UUID):
+        return str(data)
+    if hasattr(data, "isoformat"):  # date, datetime
+        return data.isoformat()
+    return data
+
+
 def issue_tokens(user: User) -> dict:
     refresh = RefreshToken.for_user(user)
     return {
@@ -95,15 +128,17 @@ def login_view(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def logout_view(request):
     return Response({"detail": "Umetoka kwenye mfumo."})
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def me_view(request):
-    return Response(UserSerializer(request.user).data)
+    if request.user and request.user.is_authenticated:
+        return Response(UserSerializer(request.user).data)
+    return Response({"detail": "Hakuna mtumiaji aliyeingia."}, status=200)
 
 
 # ============================================================
@@ -114,7 +149,7 @@ def me_view(request):
 def register_request_otp(request):
     s = RegisterSerializer(data=request.data)
     s.is_valid(raise_exception=True)
-    data = s.validated_data
+    data = dict(s.validated_data)  # ← dict() muhimu
 
     if User.objects.filter(username=data["username"]).exists():
         return Response(
@@ -132,15 +167,13 @@ def register_request_otp(request):
     otp = OTPCode(
         phone=data["phone"],
         purpose="REGISTER",
-        user_data=data,
+        user_data=_json_safe(data),  # ← muhimu: UUID → str
         expires_at=OTPCode.expiry(),
     )
     otp.set_code(code)
     otp.save()
 
-    # ============================================================
-    # TUMA SMS HALISI — kila mara
-    # ============================================================
+    # TUMA SMS HALISI
     message = f"OTP yako ya kuthibitisha akaunti ni: {code}. Halali dakika 5."
     result = send_otp_sms(data["phone"], code, "REGISTER")
     log_sms(data["phone"], "REGISTER", message, result)
@@ -161,9 +194,7 @@ def register_request_otp(request):
         "sms_sent": True,
     }
 
-    # ============================================================
-    # DEV MODE — rudisha OTP kwenye response pia
-    # ============================================================
+    # DEV MODE — rudisha OTP kwenye response
     if settings.DEBUG:
         response_data["otp"] = code
         logger.info(f"[DEV] OTP for {data['phone']}: {code}")
@@ -197,10 +228,11 @@ def register_verify_otp(request):
     otp.consumed_at = timezone.now()
     otp.save(update_fields=["consumed_at"])
 
-    data = otp.user_data
-    church = None
-    if data.get("church"):
-        church = Church.objects.filter(id=data["church"]).first()
+    data = otp.user_data or {}
+
+    # Church lookup (UUID string)
+    church_id = data.get("church")
+    church = Church.objects.filter(id=church_id).first() if church_id else None
 
     mtaa = church.mtaa if church else Mtaa.objects.first()
     if not mtaa:
@@ -258,9 +290,7 @@ def request_reset_otp(request):
     otp.set_code(code)
     otp.save()
 
-    # ============================================================
-    # TUMA SMS HALISI — kila mara
-    # ============================================================
+    # TUMA SMS HALISI
     message = f"OTP yako ya kubadilisha neno la siri ni: {code}. Halali dakika 5."
     result = send_otp_sms(phone, code, "RESET_PASSWORD")
     log_sms(phone, "RESET_PASSWORD", message, result)
@@ -281,9 +311,7 @@ def request_reset_otp(request):
         "sms_sent": True,
     }
 
-    # ============================================================
     # DEV MODE
-    # ============================================================
     if settings.DEBUG:
         response_data["otp"] = code
         logger.info(f"[DEV] Reset OTP for {phone}: {code}")
@@ -321,7 +349,6 @@ def verify_reset_otp(request):
     otp.consumed_at = timezone.now()
     otp.save(update_fields=["consumed_at"])
 
-    import secrets
     reset_token = secrets.token_urlsafe(32)
     cache.set(f"reset:{reset_token}", phone, timeout=600)
 
@@ -367,7 +394,7 @@ def reset_password(request):
 # SMS TEST + LOGS
 # ============================================================
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def test_sms(request):
     phone = request.data.get("phone")
     if not phone:
@@ -385,7 +412,7 @@ def test_sms(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def sms_logs(request):
     qs = SMSLog.objects.all()
     phone = request.query_params.get("phone")
@@ -412,8 +439,13 @@ def sms_logs(request):
 # PROFILE / PASSWORD
 # ============================================================
 @api_view(["PUT"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def update_profile(request):
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            {"detail": "Unahitaji kuingia kwanza."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
     user = request.user
     allowed = ["name", "email", "phone", "address", "baptized", "baptism_date", "profile_picture"]
     for k in allowed:
@@ -424,8 +456,13 @@ def update_profile(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def change_password(request):
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            {"detail": "Unahitaji kuingia kwanza."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
     current = request.data.get("current_password")
     new = request.data.get("new_password")
 
@@ -448,3 +485,97 @@ def change_password(request):
     request.user.set_password(new)
     request.user.save()
     return Response({"detail": "Neno la siri limebadilishwa."})
+
+
+# ============================================================
+# USERS LIST (public — kwa MtaaDashboard)
+# ============================================================
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def users_list(request):
+    """
+    GET /api/users/?church=<uuid>
+    Public — inarudisha users wote bila auth.
+    """
+    qs = User.objects.all()
+    church_id = request.query_params.get("church")
+    if church_id:
+        qs = qs.filter(church_id=church_id)
+    return Response(UserSerializer(qs, many=True).data)
+
+
+# ============================================================
+# USER DETAIL — GET / PUT / PATCH / DELETE
+# ============================================================
+
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([AllowAny])
+def user_detail(request, pk):
+    """
+    GET    /api/users/<id>/   → taarifa za mtumiaji
+    PUT    /api/users/<id>/   → sasisha kwa ukamilifu
+    PATCH  /api/users/<id>/   → sasisha kwa sehemu
+    DELETE /api/users/<id>/   → futa (au weka INACTIVE)
+    """
+    user = User.objects.filter(pk=pk).first()
+    if not user:
+        return Response(
+            {"detail": "Mtumiaji haipo."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    # GET
+    if request.method == "GET":
+        return Response(UserSerializer(user).data)
+
+    # PUT / PATCH
+    if request.method in ("PUT", "PATCH"):
+        allowed = [
+            "name", "email", "phone", "address",
+            "baptized", "baptism_date", "profile_picture",
+            "status", "notes", "role", "church", "username",
+        ]
+
+        for k in allowed:
+            if k not in request.data:
+                continue
+
+            value = request.data[k]
+
+            # ============================================================
+            # CHURCH: string UUID → Church instance
+            # ============================================================
+            if k == "church":
+                if value:
+                    church_obj = Church.objects.filter(pk=value).first()
+                    if not church_obj:
+                        return Response(
+                            {"detail": f"Kanisa lenye ID {value} halipo."},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    value = church_obj
+                else:
+                    value = None
+
+            setattr(user, k, value)
+
+        # Password (kama imetumwa)
+        if request.data.get("password"):
+            user.set_password(request.data["password"])
+
+        user.save()
+        return Response(UserSerializer(user).data)
+
+    # DELETE — soft delete
+    if request.method == "DELETE":
+        user.status = "INACTIVE"
+        user.save(update_fields=["status"])
+        return Response(
+            {"detail": "Mtumiaji amezimwa (soft delete)."},
+            status=status.HTTP_204_NO_CONTENT,
+        )
+
+    return Response(
+        {"detail": "Method not allowed."},
+        status=status.HTTP_405_METHOD_NOT_ALLOWED,
+    )

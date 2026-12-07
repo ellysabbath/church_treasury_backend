@@ -1,6 +1,6 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated,AllowAny
+from rest_framework.permissions import AllowAny
 from rest_framework import status
 from django.shortcuts import get_object_or_404
 from .models import Mtaa, Church, Settings
@@ -8,13 +8,13 @@ from .serializers import MtaaSerializer, ChurchSerializer, SettingsSerializer
 
 
 # ============================================================
-# MTAA
+# MTAA — PUBLIC (bila auth)
 # ============================================================
 class MtaaListCreate(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request):
-        qs = Mtaa.objects.all()
+        qs = Mtaa.objects.all().order_by("name")
         return Response(MtaaSerializer(qs, many=True).data)
 
     def post(self, request):
@@ -25,7 +25,7 @@ class MtaaListCreate(APIView):
 
 
 class MtaaDetail(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request, pk):
         obj = get_object_or_404(Mtaa, pk=pk)
@@ -44,20 +44,19 @@ class MtaaDetail(APIView):
 
 
 # ============================================================
-# CHURCHES
+# CHURCHES — PUBLIC
 # ============================================================
 class ChurchListCreate(APIView):
-    def get_permissions(self):
-        # GET = public (kwa usajili), POST = auth
-        if self.request.method == "GET":
-            return [AllowAny()]
-        return [IsAuthenticated()]
+    permission_classes = [AllowAny]
 
     def get(self, request):
-        qs = Church.objects.filter(status="ACTIVE")
+        qs = Church.objects.all().order_by("name")
         mtaa_id = request.query_params.get("mtaa")
+        status_param = request.query_params.get("status")
         if mtaa_id:
             qs = qs.filter(mtaa_id=mtaa_id)
+        if status_param:
+            qs = qs.filter(status=status_param)
         return Response(ChurchSerializer(qs, many=True).data)
 
     def post(self, request):
@@ -66,8 +65,9 @@ class ChurchListCreate(APIView):
         s.save()
         return Response(s.data, status=status.HTTP_201_CREATED)
 
+
 class ChurchDetail(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request, pk):
         obj = get_object_or_404(Church, pk=pk)
@@ -86,10 +86,10 @@ class ChurchDetail(APIView):
 
 
 # ============================================================
-# SETTINGS
+# SETTINGS — PUBLIC (kwa uthabiti wa frontend)
 # ============================================================
 class SettingsListCreate(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request):
         qs = Settings.objects.all()
@@ -103,7 +103,7 @@ class SettingsListCreate(APIView):
 
 
 class SettingsDetail(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request, pk):
         obj = get_object_or_404(Settings, pk=pk)
@@ -115,3 +115,7 @@ class SettingsDetail(APIView):
         s.is_valid(raise_exception=True)
         s.save()
         return Response(s.data)
+
+    def delete(self, request, pk):
+        get_object_or_404(Settings, pk=pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -68,10 +68,38 @@ class RequisitionAttachmentSerializer(serializers.ModelSerializer):
 class RequisitionSerializer(serializers.ModelSerializer):
     attachments = RequisitionAttachmentSerializer(many=True, read_only=True)
     department_name = serializers.CharField(source="department.name", read_only=True)
+
     class Meta:
         model = Requisition
         fields = "__all__"
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at", "code"]
+
+    def create(self, validated):
+        # Auto-generate code kama haipo
+        if not validated.get("code"):
+            church = validated.get("church")
+            # Hesabu maombi yaliyopo kwa kanisa hili
+            count = Requisition.objects.filter(church=church).count() + 1
+            validated["code"] = f"REQ-{str(count).zfill(3)}"
+
+        # requested_by — kama ni string, jaribu kupata User kwa username/jina
+        rb = validated.get("requested_by")
+        if isinstance(rb, str) and rb:
+            from accounts.models import User
+            user = User.objects.filter(username=rb).first() or \
+                   User.objects.filter(name__icontains=rb).first()
+            validated["requested_by"] = user  # inaweza kuwa None
+
+        attachments_data = validated.pop("attachments", None)
+        req = Requisition.objects.create(**validated)
+
+        if attachments_data and isinstance(attachments_data, dict):
+            for kind, provided in attachments_data.items():
+                if isinstance(provided, bool):
+                    RequisitionAttachment.objects.create(
+                        requisition=req, kind=kind, provided=provided
+                    )
+        return req
 
 
 class BudgetItemSerializer(serializers.ModelSerializer):

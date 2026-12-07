@@ -102,12 +102,17 @@ class Requisition(models.Model):
     code = models.CharField(max_length=20)
     date = models.DateField()
     department = models.ForeignKey(Department, on_delete=models.PROTECT)
-    requested_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, related_name="requisitions")
+    
+    # ============================================================
+    # MUHIMU: null=True, blank=True, default=""
+    # ============================================================
+    requested_by = models.CharField(max_length=150, blank=True, null=True, default="")
+    approved_by = models.CharField(max_length=150, blank=True, null=True, default="")
+    
     amount = models.DecimalField(max_digits=15, decimal_places=2, validators=[MinValueValidator(0.01)])
     reason = models.TextField()
     needed_by = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS, default="INASUBIRI")
-    approved_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="approved_requisitions")
     approved_at = models.DateTimeField(null=True, blank=True)
     rejection_reason = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -116,7 +121,6 @@ class Requisition(models.Model):
     class Meta:
         unique_together = ("church", "code")
         ordering = ["-created_at"]
-
 
 class RequisitionAttachment(models.Model):
     KINDS = [

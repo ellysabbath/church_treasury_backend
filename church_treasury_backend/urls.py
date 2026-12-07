@@ -32,6 +32,7 @@ urlpatterns = [
     path("api/auth/reset/request-otp/", auth.request_reset_otp, name="reset-otp"),
     path("api/auth/reset/verify-otp/", auth.request_reset_otp, name="reset-verify"),
     path("api/auth/reset/confirm/", auth.reset_password, name="reset-confirm"),
+    path("api/users/", auth.users_list, name="users-list"),
 
     # SMS
     path("api/auth/test-sms/", auth.test_sms, name="test-sms"),
@@ -116,6 +117,9 @@ urlpatterns = [
     path("api/reports/<uuid:pk>/pdf/", reports.download_pdf),
     path("api/reports/<uuid:pk>/excel/", reports.download_excel),
     path("api/reports/<uuid:pk>/submit/", reports.submit_report),
+    # Users
+   path("api/users/", auth.users_list, name="users-list"),
+   path("api/users/<uuid:pk>/", auth.user_detail, name="user-detail"),
 ]
 
 if settings.DEBUG:
