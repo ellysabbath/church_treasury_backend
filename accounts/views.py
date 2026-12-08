@@ -128,13 +128,13 @@ def login_view(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
 def logout_view(request):
     return Response({"detail": "Umetoka kwenye mfumo."})
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
 def me_view(request):
     if request.user and request.user.is_authenticated:
         return Response(UserSerializer(request.user).data)

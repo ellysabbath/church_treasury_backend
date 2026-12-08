@@ -4,6 +4,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from rest_framework import status
+from rest_framework.parsers import JSONParser
 
 from .models import (
     Department, SabbathEntry, Expense, Requisition, Budget,
@@ -165,6 +166,7 @@ class EntryReject(APIView):
 # ============================================================
 class ExpenseListCreate(APIView):
     permission_classes = [AllowAny]
+    parser_classes = [JSONParser]   # ← base64 ni JSON
 
     def get(self, request):
         qs = Expense.objects.all()
@@ -191,6 +193,7 @@ class ExpenseListCreate(APIView):
 
 class ExpenseDetail(APIView):
     permission_classes = [AllowAny]
+    parser_classes = [JSONParser]
 
     def get(self, request, pk):
         obj = get_object_or_404(Expense, pk=pk)
@@ -204,12 +207,14 @@ class ExpenseDetail(APIView):
         log_action(request.user, exp.church, "UPDATE", "expense", exp.id)
         return Response(ExpenseSerializer(exp).data)
 
+    def patch(self, request, pk):
+        return self.put(request, pk)
+
     def delete(self, request, pk):
         obj = get_object_or_404(Expense, pk=pk)
         log_action(request.user, obj.church, "DELETE", "expense", obj.id)
         obj.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
-
 
 # ============================================================
 # REQUISITIONS

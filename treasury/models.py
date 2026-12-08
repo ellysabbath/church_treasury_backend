@@ -78,14 +78,30 @@ class Expense(models.Model):
 
     amount = models.DecimalField(max_digits=15, decimal_places=2, validators=[MinValueValidator(0.01)])
     reason = models.TextField(blank=True)
-    requested_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, related_name="requested_expenses")
-    approved_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="approved_expenses")
+    requested_by = models.CharField(max_length=150, blank=True, default="")
+    approved_by = models.CharField(max_length=150, blank=True, default="")
     voucher_no = models.CharField(max_length=50, blank=True)
-    request_id = models.UUIDField(null=True, blank=True)
     payment_method = models.CharField(max_length=10, choices=PAYMENT, default="CASH")
+
+    # ============================================================
+    # BASE64 FILE STORAGE
+    # ============================================================
+    bank_name = models.CharField(max_length=100, blank=True, default="")
+    bank_reference = models.CharField(max_length=100, blank=True, default="")
+    deposit_date = models.DateField(null=True, blank=True)
+
+    # Base64 strings — "data:image/jpeg;base64,/9j/4AAQ..."
+    receipt_file = models.TextField(blank=True, default="")
+    deposit_slip_file = models.TextField(blank=True, default="")
+
+    # List ya {name, data (base64), type, size}
+    attachment_files = models.JSONField(default=list, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-date"]
 
 
 class Requisition(models.Model):

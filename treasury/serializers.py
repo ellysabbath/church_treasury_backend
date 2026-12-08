@@ -9,7 +9,7 @@ from .models import (
 class DepartmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Department
-        fields = "__all__"
+        fields = ["id", "name", "description", "is_auto_sadaka", "sort_order"]
 
 
 class SpecialOfferingSerializer(serializers.ModelSerializer):
@@ -53,11 +53,42 @@ class SabbathEntrySerializer(serializers.ModelSerializer):
 
 class ExpenseSerializer(serializers.ModelSerializer):
     department_name = serializers.CharField(source="department.name", read_only=True)
+
     class Meta:
         model = Expense
         fields = "__all__"
         read_only_fields = ["id", "created_at", "updated_at"]
 
+    # ============================================================
+    # VALIDATE BASE64
+    # ============================================================
+    def validate_receipt_file(self, value):
+        if value and not value.startswith("data:"):
+            raise serializers.ValidationError(
+                "Risiti lazima iwe base64 (data:...)"
+            )
+        return value
+
+    def validate_deposit_slip_file(self, value):
+        if value and not value.startswith("data:"):
+            raise serializers.ValidationError(
+                "Bank slip lazima iwe base64 (data:...)"
+            )
+        return value
+
+    def validate_attachment_files(self, value):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError(
+                "attachment_files lazima iwe list"
+            )
+        for item in value:
+            if not isinstance(item, dict) or "data" not in item:
+                raise serializers.ValidationError(
+                    "Kila attachment lazima iwe na 'data' (base64)"
+                )
+        return value
 
 class RequisitionAttachmentSerializer(serializers.ModelSerializer):
     class Meta:
