@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from .models import User, OTPCode
+from django.apps import apps
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -68,3 +69,102 @@ class ResetPasswordSerializer(serializers.Serializer):
     """Weka password mpya kwa kutumia reset_token."""
     reset_token = serializers.CharField()
     new_password = serializers.CharField(min_length=4)
+
+
+class AdminCreateUserSerializer(serializers.ModelSerializer):
+
+    password = serializers.CharField(
+        write_only=True,
+        required=True,
+        min_length=4
+    )
+
+    mtaa = serializers.PrimaryKeyRelatedField(
+        read_only=True
+    )
+
+    church = serializers.PrimaryKeyRelatedField(
+        queryset=apps.get_model(
+            "churches",
+            "Church"
+        ).objects.all(),
+        required=False,
+        allow_null=True
+    )
+
+    class Meta:
+        model = User
+
+        fields = [
+            "id",
+            "mtaa",
+            "church",
+            "username",
+            "name",
+            "role",
+            "email",
+            "phone",
+            "address",
+            "baptized",
+            "baptism_date",
+            "profile_picture",
+            "status",
+            "notes",
+            "password",
+            "created_at",
+            "updated_at",
+        ]
+
+        read_only_fields = [
+            "id",
+            "mtaa",
+            "created_at",
+            "updated_at",
+        ]
+
+    def validate_username(self, value):
+        username = value.strip()
+
+        if User.objects.filter(
+            username__iexact=username
+        ).exists():
+
+            raise serializers.ValidationError(
+                "Username hii tayari inatumika. Tafadhali chagua nyingine."
+            )
+
+        return username
+
+    def validate_church(self, church):
+        if church is None:
+            return church
+
+        request = self.context.get("request")
+
+        if request and hasattr(church, "mtaa_id"):
+
+            if church.mtaa_id != request.user.mtaa_id:
+
+                raise serializers.ValidationError(
+                    "Huwezi kusajili mtumiaji kwenye kanisa la mtaa mwingine."
+                )
+
+        return church
+
+    def create(self, validated_data):
+
+        password = validated_data.pop("password")
+        username = validated_data.pop("username")
+
+        request = self.context["request"]
+
+        mtaa = request.user.mtaa
+
+        user = User.objects.create_user(
+            username=username,
+            password=password,
+            mtaa=mtaa,
+            **validated_data
+        )
+
+        return user
